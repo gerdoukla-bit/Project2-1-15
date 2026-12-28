@@ -1,6 +1,7 @@
 # Wijha — handover for UI/UX work (ChatGPT) · updated 2026-12-28
 
 GitHub (`gerdoukla-bit/Project2-1-15`) is the single source of truth. Read this file before every change.
+**Live task status, owners and branches are in [`design/CHANGE-TRACKER.md`](design/CHANGE-TRACKER.md).** The D01 audit is in `design/D01-UI-UX-Audit.html`.
 
 ## 1. Who does what
 
