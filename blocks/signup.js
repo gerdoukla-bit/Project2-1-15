@@ -22,6 +22,7 @@
     return `<div class="wrap narrow"><div class="panel">
   <div class="eyebrow">👤 ${L==='ar'?'حساب مسافر':'Traveller account'}</div>
   <h1>${t('su_client')}</h1><p class="lead">${t('su_client_p')}</p>
+  <p class="note">${L==='ar'?'لديك حساب بالفعل؟':'Already have an account?'} <button type="button" class="btn btn-ghost" data-wb-click="signup.opensignin">${L==='ar'?'تسجيل الدخول':'Sign in'}</button></p>
   <div class="form2">
    ${inp('cName',L==='ar'?'الاسم':'Name','text')}
    ${inp('cEmail',L==='ar'?'البريد الإلكتروني':'Email','email','name@example.com')}
@@ -134,12 +135,14 @@
   }
 
   Wijha.block('signup', {
-    version: '1.0.0',
+    version: '1.1.0',
     slots: {
       'page.signup-client': function (ctx, api) { return clientView(api); },
       'page.signup-company': function (ctx, api) { return companyView(api); }
     },
     actions: {
+      /* D01-14: people who already have an account get the short sign-in panel, not this form */
+      opensignin: function (a, el, ev, api) { var ld = api.use && api.use('login-drop'); if (ld && ld.open) ld.open(); else { var f = document.getElementById('lEmail'); if (f) f.focus(); } },
       hasvisa: function (a, el, ev, api) { st.hasVisa = el.value === 'yes'; X(api).rerender(); },
       vcountry: function (a, el) { var i = Number(a); if (st.visas[i]) st.visas[i].country = el.value; },
       vexpiry: function (a, el) { var i = Number(a); if (st.visas[i]) st.visas[i].expiry = el.value; },

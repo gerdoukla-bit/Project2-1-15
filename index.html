@@ -628,18 +628,28 @@ TRIPS.push(
 );
 
 /* ── duration: show only what is known, never "null" or a negative number ── */
+/* D01-06: Arabic number agreement (1 يوم, يومان, 3–10 أيام, 11+ يوماً) and English singular/plural */
+function arCount(n,one,two,few,many){ if(n===1) return `${n} ${one}`; if(n===2) return two; const r=n%100; return `${n} ${r>=3&&r<=10?few:many}`; }
+const daysTxt=n=>L==='ar'?arCount(n,'يوم','يومان','أيام','يوماً'):`${n} ${n===1?'day':'days'}`;
+const nightsTxt=n=>L==='ar'?(n===0?'٠ ليلة':arCount(n,'ليلة','ليلتان','ليالٍ','ليلة')):`${n} ${n===1?'night':'nights'}`;
 function durTxt(x){ const d=x.days>0?x.days:null, n=x.nights!=null&&x.nights>=0?x.nights:(d?d-1:null);
-  return [d?`${d} ${t('days')}`:'', n!=null&&(d||n>0)?`${n} ${t('nights')}`:''].filter(Boolean); }
-/* ── naming convention: TYPE · SUBTYPE · DATES ── */
+  return [d?daysTxt(d):'', n!=null&&(d||n>0)?nightsTxt(n):''].filter(Boolean); }
+/* D01-06: currency label in the page language */
+const CURL=()=>L==='ar'?'ج.م':'EGP';
+/* D01-06: isolate mixed Arabic / Latin pieces so dates like "28 DEC – 05 JAN" keep their order in Arabic */
+const ISO=s=>s?'\u2068'+s+'\u2069':'';
+/* ── naming convention (D01-09): SPECIFIC PROGRAMME · TYPE · DATES ──
+   Hajj / Umrah use the company's own programme title so two Kedana offers never look the same; trips abroad use the destination. */
 function tripName(t,L){
   const c=CATS[t.cat]||{ar:t.cat,en:t.cat,subs:{}};
   const sub=(c.subs&&c.subs[t.sub])||{ar:'',en:''};   // unknown/raw keys like "other" are never shown
   const type=L==='ar'?c.ar:c.en;
-  let level = t.cat==='abroad' ? (L==='ar'?(t.destAr||t.dest):(t.dest||t.destAr))
-                               : (L==='ar'?sub.ar:sub.en);
-  if(!level) level = L==='ar'?(t.titleAr||t.titleEn||''):(t.titleEn||t.titleAr||'');
+  const title=L==='ar'?(t.titleAr||t.titleEn||''):(t.titleEn||t.titleAr||'');
+  let level = t.cat==='abroad' ? (L==='ar'?(t.destAr||t.dest):(t.dest||t.destAr)) : (title||(L==='ar'?sub.ar:sub.en));
+  if(!level) level = title;
   const when=(L==='ar'?t.dates.ar:t.dates.en)||'';
-  return [type,level,when].filter(Boolean).join(' · ');
+  const showType = type && !(level||'').toLowerCase().includes(String(type).toLowerCase());
+  return [level, showType?type:'', when==='—'?'':when].filter(Boolean).map(ISO).join(' · ');
 }
 /* ── price: always EGP first, original currency underneath ── */
 function lead(t){ const p=t.prices; return p.double??p.quad??p.triple??p.single??null; }
@@ -896,7 +906,7 @@ function egpOf(t,key){const v=t.prices[key];if(v==null)return null;return Math.r
 function priceBlock(t,cls){
  const k=priceRows(t)[0]; if(!k) return `<div class="pr-egp">—</div>`;
  const e=egpOf(t,k[0]);
- return `<div class="${cls||''}"><div class="pr-egp">${nf(e)} <span>ج.م</span></div>${t.cur!=='EGP'?
+ return `<div class="${cls||''}"><div class="pr-egp">${nf(e)} <span>${CURL()}</span></div>${t.cur!=='EGP'?
    `<div class="pr-org">${nf(k[1])} ${CURSYM[t.cur]}${t.egpAddon?` + ${nf(t.egpAddon)} EGP`:''}</div>`:''}</div>`;
 }
 
@@ -935,6 +945,13 @@ function notFound(why){
   <h1>${L==='ar'?'الصفحة غير موجودة':'Page not found'}</h1>
   <p class="lead">${why||(L==='ar'?'الرابط الذي فتحته غير صحيح أو لم يعد متاحاً.':'The link you opened is wrong or no longer available.')}</p>
   <div class="acts" style="justify-content:center"><a class="btn btn-primary" href="#/">${L==='ar'?'الرئيسية':'Home'}</a><a class="btn btn-ghost" href="#/trips">${t('nav_offers')}</a></div></div></div>`;
+}
+/* D01-14: when an action needs an account, open the sign-in drop-down (not the long sign-up page) and come back here afterwards */
+function askSignIn(){
+ try{ sessionStorage.setItem('wijha_return',location.hash||'#/'); }catch(e){}
+ const ld=(window.Wijha&&Wijha.use)?Wijha.use('login-drop'):null;
+ if(ld&&typeof ld.open==='function'){ try{ ld.open(); return; }catch(e){} }
+ go('#/signup');
 }
 function syncNav(){
  document.getElementById('acctBtn').innerHTML = ME? `👤 ${esc(ME.name||t('nav_account'))}` : t('nav_signin');
@@ -993,10 +1010,11 @@ function home(){
 }
 
 /* ══════════════ LIST ══════════════ */
-let F={cat:'',sub:'',co:'',sort:'asc',q:''};
+let F={cat:'',sub:'',co:'',sort:'asc',q:'',past:false};
 /* the list page (filters, sort, search, grid) lives in blocks/trips-list.js (slot page.trips) */
 function list(cat){
  F.cat=cat||''; F.sub=''; const m=location.hash.match(/co=([0-9a-zA-Z_-]{3,})/); F.co=m?m[1]:'';
+ if(F.co) F.q='';   /* D01-08: a company link opens a fresh view of that company's offers; an older search is not carried into it */
  const h=Wijha.html('page.trips',{cat:F.cat},{quiet:true});
  document.getElementById('app').innerHTML=h||`<div class="wrap"><div class="head"><h1>${t('nav_offers')}</h1></div><div class="grid">${TRIPS.map(cardFallback).join('')}</div></div>`;
 }
@@ -1032,28 +1050,37 @@ function compareView(){
  const items=CMP.map(trip).filter(Boolean);
  if(items.length<2){ document.getElementById('app').innerHTML=`<div class="wrap narrow"><div class="panel" style="text-align:center;padding:40px 20px"><h1>${L==='ar'?'المقارنة':'Compare'}</h1><p class="lead">${L==='ar'?'اختر رحلتين على الأقل للمقارنة بينهما.':'Pick at least two trips to compare them.'}</p><div class="acts" style="justify-content:center"><a class="btn btn-primary" href="#/trips">${t('nav_offers')}</a></div></div></div>`; return; }
  const money=x=>{const k=priceRows(x)[0];return k?egpOf(x,k[0]):null};
- const best=(vals,dir)=>{const nums=vals.filter(v=>v!=null);if(!nums.length)return null;return dir==='min'?Math.min(...nums):Math.max(...nums)};
- const cheap=best(items.map(money),'min');
+ const best=(vals,dir)=>{const nums=vals.filter(v=>v!=null);if(nums.length<2)return null;const m=dir==='min'?Math.min(...nums):Math.max(...nums);return nums.filter(v=>v===m).length===nums.length?null:m};
+ /* "not stated" = the company did not publish it (different from "not included") */
+ const NS=`<span class="dim">${L==='ar'?'غير مذكور':'Not stated'}</span>`;
+ const flag=(txt)=>` <span class="tag sm">${txt}</span>`;
+ const cheap=best(items.map(money),'min'), longest=best(items.map(i=>i.days>0?i.days:null),'max');
+ const hotelScore=x=>{const hs=(x.hotels||[]).map(h=>HOTELS[h.h]).filter(h=>h&&!h.noReviews&&h.count>0&&h.rating);
+   if(!hs.length) return (x.hotels||[]).length?`<span class="dim">${L==='ar'?'لا توجد مراجعات بعد':'No reviews yet'}</span>`:NS;
+   return `<span class="score">${(hs.reduce((a,h)=>a+h.rating,0)/hs.length).toFixed(1)}</span>`;};
+ const status=x=>[x.sample?(L==='ar'?'عرض تجريبي':'Sample offer'):'', x.expired?(L==='ar'?'انتهى موعده':'Ended'):'',
+   x.validUntil?`${L==='ar'?'السعر ساري حتى':'Price valid until'} ${ISO(esc(x.validUntil))}`:'',
+   x.confirmedAt?`${L==='ar'?'آخر تأكيد للسعر':'Price last confirmed'} ${ISO(String(x.confirmedAt).slice(0,10))}`:''].filter(Boolean).map(esc2=>`<div>${esc2}</div>`).join('')||NS;
  const rows=[
-  [L==='ar'?'السعر للفرد':'Price per person', x=>{const m=money(x);return m?`<b style="font-size:17px">${nf(m)} ج.م</b>${x.cur!=='EGP'?`<small class="dim mono"> ${nf(priceRows(x)[0][1])} ${x.cur}</small>`:''}`:'—'}, x=>money(x)===cheap&&cheap!=null],
+  [L==='ar'?'السعر للفرد':'Price per person', x=>{const m=money(x);return m?`<b style="font-size:17px">${nf(m)} ${CURL()}</b>${x.cur!=='EGP'?`<small class="dim mono"> ${nf(priceRows(x)[0][1])} ${x.cur}</small>`:''}${m===cheap?flag(L==='ar'?'الأقل سعراً':'Lowest price'):''}`:NS}, x=>money(x)===cheap&&cheap!=null],
+  [L==='ar'?'حالة العرض':'Offer status', status],
   [L==='ar'?'النوع':'Type', x=>`${CATS[x.cat].icon} ${L==='ar'?CATS[x.cat].ar:CATS[x.cat].en}`],
   [L==='ar'?'الشركة':'Company', x=>esc(coName(x.co))],
-  [L==='ar'?'المدة':'Duration', x=>`${x.days||'—'} ${t('days')}`, x=>x.days===best(items.map(i=>i.days),'max')],
-  [L==='ar'?'المواعيد':'Dates', x=>esc(L==='ar'?x.dates.ar:x.dates.en)],
-  [L==='ar'?'الوجهة':'Destination', x=>esc(L==='ar'?x.destAr:x.dest)],
-  [L==='ar'?'الطيران':'Flights', x=>x.flightsIncluded?`<span class="tag ok">${t('inc_yes')}</span>`:`<span class="tag">${t('inc_no')}</span>`, x=>x.flightsIncluded],
-  [L==='ar'?'الفنادق':'Hotels', x=>(x.hotels||[]).length?(x.hotels||[]).map(h=>esc(HOTELS[h.h]?.name||'')).join('<br>'):'—'],
-  [L==='ar'?'تقييم الفنادق':'Hotel rating', x=>{const hs=(x.hotels||[]).map(h=>HOTELS[h.h]?.rating).filter(Boolean);
-     if(!hs.length)return '—'; const avg=(hs.reduce((a,b)=>a+b,0)/hs.length).toFixed(1); return `<span class="score">${avg}</span>`}],
-  [L==='ar'?'المقاعد المتبقية':'Seats left', x=>x.seats?`${x.seats-(x.taken||0)} / ${x.seats}`:'—'],
-  [L==='ar'?'مراحل البرنامج':'Programme detail', x=>`${(x.itin||[]).length} ${L==='ar'?'مرحلة':'stages'}${x.detail==='full'?` <span class="tag ok">${L==='ar'?'مفصّل':'Detailed'}</span>`:''}`, x=>x.detail==='full'],
-  [L==='ar'?'يشمل':'Included', x=>(x.inc||[]).length?`<ul style="list-style:none;font-size:12.5px">${(x.inc||[]).slice(0,6).map(i=>`<li>✓ ${esc(L==='ar'?i.ar:i.en)}</li>`).join('')}${(x.inc||[]).length>6?`<li class="dim">+${x.inc.length-6}</li>`:''}</ul>`:'—'],
-  [L==='ar'?'لا يشمل':'Not included', x=>(x.exc||[]).length?`<ul style="list-style:none;font-size:12.5px">${(x.exc||[]).slice(0,5).map(i=>`<li style="color:var(--muted)">− ${esc(L==='ar'?i.ar:i.en)}</li>`).join('')}</ul>`:'—'],
+  [L==='ar'?'المدة':'Duration', x=>durTxt(x).length?`${durTxt(x).join(' / ')}${x.days>0&&x.days===longest?flag(L==='ar'?'الأطول مدة':'Longest'):''}`:NS],
+  [L==='ar'?'المواعيد':'Dates', x=>{const d=L==='ar'?x.dates.ar:x.dates.en; return d&&d!=='—'?ISO(esc(d)):NS}],
+  [L==='ar'?'الوجهة':'Destination', x=>esc(L==='ar'?x.destAr:x.dest)||NS],
+  [L==='ar'?'الطيران':'Flights', x=>x.flightsIncluded?`<span class="tag ok">${t('inc_yes')}</span>`:`<span class="tag">${t('inc_no')}</span>`],
+  [L==='ar'?'الفنادق':'Hotels', x=>(x.hotels||[]).length?(x.hotels||[]).map(h=>esc(HOTELS[h.h]?.name||'')).join('<br>'):NS],
+  [L==='ar'?'تقييم الفنادق':'Hotel rating', hotelScore],
+  [L==='ar'?'المقاعد المتبقية':'Seats left', x=>x.seats?`${x.seats-(x.taken||0)} / ${x.seats}`:NS],
+  [L==='ar'?'مراحل البرنامج':'Programme detail', x=>(x.itin||[]).length?`${(x.itin||[]).length} ${L==='ar'?'مرحلة':'stages'}${x.detail==='full'?` <span class="tag ok">${L==='ar'?'مفصّل':'Detailed'}</span>`:''}`:NS],
+  [L==='ar'?'يشمل':'Included', x=>(x.inc||[]).length?`<ul style="list-style:none;font-size:12.5px">${(x.inc||[]).slice(0,6).map(i=>`<li>✓ ${esc(L==='ar'?i.ar:i.en)}</li>`).join('')}${(x.inc||[]).length>6?`<li class="dim">+${x.inc.length-6}</li>`:''}</ul>`:NS],
+  [L==='ar'?'لا يشمل':'Not included', x=>(x.exc||[]).length?`<ul style="list-style:none;font-size:12.5px">${(x.exc||[]).slice(0,5).map(i=>`<li style="color:var(--muted)">− ${esc(L==='ar'?i.ar:i.en)}</li>`).join('')}</ul>`:NS],
  ];
  document.getElementById('app').innerHTML=`<div class="wrap">
   <div class="head"><div class="crumbs"><a class="tag" href="#/trips">← ${t('back')}</a><button class="tag" onclick="clearCmp();go('#/trips')">${L==='ar'?'مسح المقارنة':'Clear comparison'}</button></div>
    <h1>${L==='ar'?'مقارنة الرحلات':'Compare trips'} <span class="pillnum">${items.length}</span></h1>
-   <p class="lead">${L==='ar'?'الأفضل في كل صف مميّز بالأخضر.':'The best value in each row is highlighted.'}</p></div>
+   <p class="lead">${L==='ar'?'الأخضر يميّز السعر الأقل فقط. الفروق الأخرى موضّحة بكلمة، و«غير مذكور» تعني أن الشركة لم تنشر هذه المعلومة.':'Green marks the lowest price only. Other differences are labelled in words; "Not stated" means the company has not published it.'}</p></div>
   <div class="cmpwrap"><table class="cmp">
    <thead><tr><th></th>${items.map(x=>`<th><div class="cmphead">${pic(x.cover,x.art,nextSeed())}</div>
      <b>${esc(tripName(x,L))}</b>
@@ -1125,7 +1152,15 @@ function detailAfter(x){
  } else document.getElementById('mBtn').onclick=()=>sheet(true);
  calc();
 }
-function sheet(on){ document.getElementById('side')?.classList.toggle('open',on); document.body.style.overflow=on?'hidden':''; }
+let SHEET_BACK=null;
+function sheet(on){
+ const sd=document.getElementById('side'); if(!sd) return;
+ if(on&&!sd.classList.contains('open')) SHEET_BACK=document.activeElement;
+ sd.classList.toggle('open',on); document.body.style.overflow=on?'hidden':'';
+ if(on){ const x=sd.querySelector('.sheet-x'); if(x) setTimeout(()=>{ try{x.focus();}catch(e){} },30); }
+ else if(SHEET_BACK&&document.contains(SHEET_BACK)){ try{SHEET_BACK.focus();}catch(e){} SHEET_BACK=null; }
+}
+document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&document.getElementById('side')?.classList.contains('open')) sheet(false); });
 function qty(k,d){ B.q[k]=Math.max(0,Math.min(20,(B.q[k]||0)+d)); if(paxOf()>20){B.q[k]--;} calc() }
 function calc(){
  const x=CUR;if(!x)return; const n=paxOf(), ferry=(x.ferry||0)*n, tot=mixTotal(x);
@@ -1136,20 +1171,20 @@ function calc(){
      rh.textContent=(L==='ar'?`${rooms} ${rooms>1?'غرف':'غرفة'}`:`${rooms} room${rooms>1?'s':''}`)+(free?(L==='ar'?` · متبقٍ ${free} ${free>1?'أماكن':'مكان'}`:` · ${free} place${free>1?'s':''} free`):'');}
    else rh.textContent='';});
  document.getElementById('paxL').textContent=n?(n+' '+(n>1?t('adults'):t('adult'))):(L==='ar'?'اختر غرفة واحدة على الأقل':'Pick at least one room');
- document.getElementById('tot').innerHTML=n?`${nf(tot)} <em>ج.م</em>`:'—';
+ document.getElementById('tot').innerHTML=n?`${nf(tot)} <em>${CURL()}</em>`:'—';
  let bd='';
  for(const [k,q] of qtyOf()){ const unit=egpOf(x,k)||0;
-   bd+=`<div><span>${t(k)} × ${q}</span><span>${nf(unit*q)} ج.م</span></div>`;
+   bd+=`<div><span>${t(k)} × ${q}</span><span>${nf(unit*q)} ${CURL()}</span></div>`;
    if(x.cur!=='EGP') bd+=`<div class="dim"><span>${nf(x.prices[k])} ${CURSYM[x.cur]} × ${FX[x.cur]}${x.egpAddon?` + ${nf(x.egpAddon)}`:''}</span><span>${L==='ar'?'للفرد':'per person'}</span></div>`; }
- if(ferry) bd+=`<div><span>${t('ferry')} × ${n}</span><span>${nf(ferry)} ج.م</span></div>`;
- if(x.deposit&&n) bd+=`<div class="dim"><span>${t('dep')}</span><span>${nf(x.deposit)} ج.م ${t('person')}</span></div>`;
- bd+=`<div class="sum"><span>${t('total')}</span><span>${nf(tot)} ج.م</span></div>`;
+ if(ferry) bd+=`<div><span>${t('ferry')} × ${n}</span><span>${nf(ferry)} ${CURL()}</span></div>`;
+ if(x.deposit&&n) bd+=`<div class="dim"><span>${t('dep')}</span><span>${nf(x.deposit)} ${CURL()} ${t('person')}</span></div>`;
+ bd+=`<div class="sum"><span>${t('total')}</span><span>${nf(tot)} ${CURL()}</span></div>`;
  document.getElementById('bd').innerHTML=bd;
- document.getElementById('mTotal').innerHTML=n?`${nf(tot)} <em>ج.م</em>`:(priceRows(x).length?'—':(L==='ar'?'السعر عند الاستفسار':'Price on enquiry'));
+ document.getElementById('mTotal').innerHTML=n?`${nf(tot)} <em>${CURL()}</em>`:(priceRows(x).length?'—':(L==='ar'?'السعر عند الاستفسار':'Price on enquiry'));
  document.getElementById('mSub').textContent=n?mixLabel():'';
 }
 function toggleSave(id){ const i=SAVED.indexOf(id); i<0?SAVED.push(id):SAVED.splice(i,1); persist();
- document.getElementById('saveBtn').innerHTML=SAVED.includes(id)?'★ '+t('saved'):'☆ '+t('save'); }
+ const sb=document.getElementById('saveBtn'); sb.innerHTML=SAVED.includes(id)?'★ '+t('saved'):'☆ '+t('save'); sb.setAttribute('aria-pressed',SAVED.includes(id)?'true':'false'); }
 function share(){ if(navigator.share)navigator.share({title:document.title,url:location.href});
  else{navigator.clipboard.writeText(location.href);toast(L==='ar'?'تم نسخ الرابط':'Link copied')} }
 function sendEnq(){ const x=CUR; if(x.expired){toast(L==='ar'?'هذا العرض منتهٍ — اختر عرضاً آخر':'This offer has ended — please choose another');return}
@@ -1160,18 +1195,8 @@ function toast(m){ const d=document.createElement('div'); d.className='toast'; d
  document.body.appendChild(d); setTimeout(()=>d.remove(),3200); }
 
 /* ══════════════ HOTEL + REVIEWS ══════════════ */
-function hotelPage(id){
- const h=HOTELS[id]; if(!h){notFound(L==='ar'?'هذا الفندق غير موجود.':'This hotel does not exist.');return}
- const used=TRIPS.filter(x=>(x.hotels||[]).some(k=>k.h===id));
- const bar=(k,v)=>`<div class="srow"><span>${t('score_'+k)}</span><div class="sbar"><i style="width:${v*10}%"></i></div><b>${v}</b></div>`;
- document.getElementById('app').innerHTML=`<div class="wrap">
-  <a class="back" href="javascript:history.back()">← ${t('back')}</a>
-  <div class="head"><div class="crumbs"><span class="tag">🏨 ${esc(L==='ar'?h.cityAr:h.city)}</span><span class="tag">${'★'.repeat(h.stars)}</span></div>
-   <h1>${esc(h.name)}</h1><p class="lead">${esc(L==='ar'?h.descAr:h.descEn)}</p></div>
-  <div class="gallery small"><div class="g1">${art(h.art,nextSeed())}</div><div class="g2">${art(h.art,nextSeed())}</div>
-   <div class="g3">${art(h.art,nextSeed())}</div><div class="g4">${art(h.art,nextSeed())}</div><div class="g5">${art(h.art,nextSeed())}</div></div>
-  <div class="layout"><div class="main">
-   <section><h2>${t('revsum')}</h2>
+/* D01-07: the review sections, only for hotels that actually have reviews */
+function hotelReviews(h,bar){ return `   <section><h2>${t('revsum')}</h2>
     <div class="revhead"><div class="bigscore">${h.rating}<small>/10</small></div>
       <div><b>${nf(h.count)} ${t('reviews')}</b><small>${L==='ar'?'مجمّعة من منصات الحجز العامة':'Aggregated from public booking platforms'}</small></div></div>
     <p class="brief">${esc(L==='ar'?h.sumAr:h.sumEn)}</p>
@@ -1183,13 +1208,29 @@ function hotelPage(id){
      ${Object.entries(h.scores).map(([k,v])=>bar(k,v)).join('')}</section>
    <section><h2>${t('revguests')}</h2>${(h.quotes||[]).map(q=>`<div class="quote">
      <div class="qh"><b>${esc(q.n)}</b><span class="tag">${q.c}</span><span class="score sm">${q.s}</span></div>
-     <p>${esc(L==='ar'?q.ar:q.en)}</p></div>`).join('')}</section>
+     <p>${esc(L==='ar'?q.ar:q.en)}</p></div>`).join('')}</section>`; }
+
+function hotelPage(id){
+ const h=HOTELS[id]; if(!h){notFound(L==='ar'?'هذا الفندق غير موجود.':'This hotel does not exist.');return}
+ const rated=!h.noReviews&&h.count>0&&h.rating>0;   /* D01-07: never show 0/10 for a hotel nobody has reviewed */
+ const NR=L==='ar'?'لم يُقيَّم بعد':'Not yet rated';
+ const used=TRIPS.filter(x=>(x.hotels||[]).some(k=>k.h===id));
+ const bar=(k,v)=>`<div class="srow"><span>${t('score_'+k)}</span><div class="sbar"><i style="width:${v*10}%"></i></div><b>${v}</b></div>`;
+ document.getElementById('app').innerHTML=`<div class="wrap">
+  <a class="back" href="javascript:history.back()">← ${t('back')}</a>
+  <div class="head"><div class="crumbs"><span class="tag">🏨 ${esc(L==='ar'?h.cityAr:h.city)}</span><span class="tag">${'★'.repeat(h.stars)}</span></div>
+   <h1>${esc(h.name)}</h1><p class="lead">${esc(L==='ar'?h.descAr:h.descEn)}</p></div>
+  <div class="gallery small"><div class="g1">${art(h.art,nextSeed())}</div><div class="g2">${art(h.art,nextSeed())}</div>
+   <div class="g3">${art(h.art,nextSeed())}</div><div class="g4">${art(h.art,nextSeed())}</div><div class="g5">${art(h.art,nextSeed())}</div></div>
+  <p class="note illus-note">${L==='ar'?'الرسوم توضيحية وليست صوراً للفندق.':'Illustrations only — not photos of the hotel.'}</p>
+  <div class="layout"><div class="main">
+   ${rated?hotelReviews(h,bar):`<section><h2>${t('revsum')}</h2><p class="lead">${NR} — ${L==='ar'?'لا توجد مراجعات منشورة لهذا الفندق حتى الآن.':'there are no published reviews for this hotel yet.'}</p></section>`}
    ${used.length?`<section><h2>${L==='ar'?'رحلات تقيم في هذا الفندق':'Trips staying here'}</h2>
      <div class="grid">${used.map(card).join('')}</div></section>`:''}
   </div>
   <aside class="side"><div class="bcard">
-    <div class="bigscore lg">${h.rating}<small>/10</small></div>
-    <p class="note">${nf(h.count)} ${t('reviews')}</p>
+    ${rated?`<div class="bigscore lg">${h.rating}<small>/10</small></div>
+    <p class="note">${nf(h.count)} ${t('reviews')}</p>`:`<p class="lead"><b>${NR}</b></p>`}
     ${h.book?`<a class="btn btn-ghost" href="${h.book}" target="_blank" rel="noopener">${L==='ar'?'اطّلع على الفندق':'View the hotel'} ↗</a>`:''}
     <p class="note">${L==='ar'?'الخلاصة مولّدة من أنماط المراجعات العامة، وليست تقييم وجهة.':'The summary is generated from public review patterns; it is not a Wijha rating.'}</p>
   </div></aside></div></div>`;
@@ -1951,8 +1992,10 @@ async function loginWith(email,password){
  ME={name:PROF.name||PROF.email}; localStorage.setItem('wijha_me',JSON.stringify(ME));
  if(isCoRole(PROF.role)){ CO={id:PROF.company_id,name:coName(PROF.company_id),emp:PROF.name||PROF.email,role:PROF.role,lic:co(PROF.company_id)?.lic||'',verified:!!co(PROF.company_id)?.verified}; localStorage.setItem('wijha_co',JSON.stringify(CO)); }
  syncNav(); startPoll();
- let back=null; try{ const r=sessionStorage.getItem('wijha_return'); sessionStorage.removeItem('wijha_return'); if(/^#\/preview\/[A-Za-z0-9_-]{1,64}$/.test(r||'')) back=r; }catch(e){}
- go(back&&isCoRole(PROF.role)?back:isCoRole(PROF.role)?'#/company':'#/account');
+ let back=null, pub=null; try{ const r=sessionStorage.getItem('wijha_return'); sessionStorage.removeItem('wijha_return');
+   if(/^#\/preview\/[A-Za-z0-9_-]{1,64}$/.test(r||'')) back=r;
+   else if(/^#\/(trip\/[A-Za-z0-9_-]{1,64}|trips(\/[a-z]{1,12})?|request|compare|hotel\/[A-Za-z0-9_-]{1,64})$/.test(r||'')) pub=r; }catch(e){}
+ if(isCoRole(PROF.role)) go(back||'#/company'); else if(pub){ if(location.hash===pub) route(); else go(pub); } else go('#/account');
 }
 
 /* ══════════════ CLIENT: account ══════════════ */
@@ -2024,7 +2067,7 @@ const _sendEnqDemo=sendEnq;
 sendEnq=async function(){
  if(!API) return _sendEnqDemo();
  const x=CUR; if(!x)return;
- if(!authed()){ toast(L==='ar'?'سجّل الدخول أولاً لإرسال استفسار':'Sign in first to send an enquiry'); go('#/signup'); return; }
+ if(!authed()){ toast(L==='ar'?'سجّل الدخول أولاً لإرسال استفسار':'Sign in first to send an enquiry'); askSignIn(); return; }
  try{
   let th=(await aget(`wijha_threads?select=id&client_id=eq.${AU.user.id}&company_id=eq.${x.co}&offer_id=eq.${x.id}`))[0];
   if(!th){ th=(await apost('wijha_threads',{client_id:AU.user.id,company_id:x.co,offer_id:x.id}))[0]; }
@@ -2041,7 +2084,7 @@ threadFor=function(tripId){ if(!API) return _threadFor(tripId); const th=MYTHREA
 const _chatPage=chatPage;
 chatPage=async function(id){
  if(!API) return _chatPage(id);
- if(!authed()){go('#/signup');return}
+ if(!authed()){ askSignIn(); return; }
  if(String(id).startsWith('new-')){ const x=trip(id.slice(4)); if(x){CUR=x;B={room:priceRows(x)[0]?.[0],pax:1};return sendEnq();} go('#/account');return; }
  if(!PROF) await loadProfile();
  await loadThreads(); const th=MYTHREADS.find(x=>x.id===id);
@@ -2113,7 +2156,7 @@ const CHAT_HOST={
  async markRead(id){ if(!API){ const th=THREADS.find(x=>x.id===id); if(th){th.unread=0;persist();} return; } await arpc('wijha_mark_read',{p_thread:id}); },
  warn(){ return t('warn'); },
  showFab(){ return !!API||!!ME; },
- signIn(){ go('#/signup'); }
+ signIn(){ askSignIn(); }
 };
 const chatUse=()=>Wijha.use('chat');
 /* wait (briefly) for the deferred block script, unless it is switched off or broken */
@@ -2174,7 +2217,7 @@ function recoveryFromHash(){
  return true;
 }
 const TR_HOST={
- authed:()=>authed(), signin:()=>go('#/signup'), currency:()=>'EGP', coName:id=>coName(id),
+ authed:()=>authed(), signin:()=>askSignIn(), currency:()=>'EGP', coName:id=>coName(id),
  mine:()=>aget('trip_requests?select=*&order=created_at.desc&limit=30'),
  quotesFor:ids=>aget('trip_quotes?select=*&request_id=in.('+ids.map(encodeURIComponent).join(',')+')&order=created_at.desc'),
  submit:p=>arpc('wijha_submit_request',{p}),

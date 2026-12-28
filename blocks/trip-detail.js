@@ -1,4 +1,4 @@
-/* Block: trip-detail  v1.0.0
+/* Block: trip-detail  v1.1.0  (D01 functional fixes: labels, bidi, gallery placeholder, aria)
  * The TRIP PAGE (#/trip/<id> and the owner preview): header, gallery, facts, summary, day-by-day, hotels, inclusions, extra details, flights, visa, notes,
  * cancellation / payment, FAQ + photos (other blocks), company box, similar trips, and the price / rooms panel with the mobile sheet.
  * Slot  page.trip  ctx {trip}   (a trip mapped by the page: public route or preview route)
@@ -11,6 +11,14 @@
 (function () {
   var X = function (api) { return api.x && api.x.detail; };
 
+  /* D01-06: readable labels for stored codes; anything unknown is shown as published, isolated so it cannot scramble the line */
+  var ISO = function (s) { return s ? '\u2068' + s + '\u2069' : ''; };
+  var TRACK = { lottery: ['قرعة', 'Lottery'], direct: ['مباشر', 'Direct'], overland: ['بري', 'Overland'] };
+  var BASIS = { starting_from: ['يبدأ من', 'Starting from'], 'per person': ['للفرد', 'Per person'] };
+  var SRC = { website: ['موقع الشركة', 'Company website'], flyer: ['نشرة الشركة', 'Company flyer'] };
+  var CITY = { MAD: ['المدينة المنورة', 'Madinah'], JED: ['جدة', 'Jeddah'], MAK: ['مكة المكرمة', 'Makkah'] };
+  function lbl(map, v, L, esc) { if (v == null || v === '' || v === 'na') return ''; var m = map[v]; return m ? esc(L === 'ar' ? m[0] : m[1]) : ISO(esc(v)); }
+
   function view(ctx, api) {
     var X_ = X(api), x = ctx.trip;
     var L = X_.L(), t = X_.t, esc = X_.esc, nf = X_.nf, CATS = X_.CATS, ITEM_CATS = X_.ITEM_CATS, HOTELS = X_.HOTELS, SAWA_PAY = X_.SAWA_PAY, CURSYM = X_.CURSYM, FX = X_.FX,
@@ -21,12 +29,22 @@
  const id=x.id, rows=priceRows(x);
  const c=co(x.co), s=nextSeed(), sims=similar(x);
  const total=x.seats||0, taken=x.taken||0, pct=total?Math.round(taken/total*100):0;
+    var CUR_L = L === 'ar' ? 'ج.م' : 'EGP';
+    var subLbl = (CATS[x.cat].subs[x.sub] ? (L==='ar'?CATS[x.cat].subs[x.sub].ar:CATS[x.cat].subs[x.sub].en) : '');
+    var regLbl = L==='ar'?x.regionAr:x.region;
+    /* D01-09/D01-10: real photos only; when there are none the gallery is marked "placeholder" so the design can shrink it */
+    var photoAt = function (n) { return x.itin[n]&&x.itin[n].photo || (x.photos&&x.photos[x.cover?n-1:n]&&x.photos[x.cover?n-1:n].url) || null; };
+    var hasPhotos = !!(x.cover || (x.photos&&x.photos.length) || [1,2,3,4].some(photoAt));
+    var tile5 = x.flightsIncluded ? 'plane' : (x.cat==='abroad' ? x.art : (x.art==='haram' ? 'madinah' : 'haram'));
+    var destShown = (L==='ar'?x.destAr:x.dest) || '';
+    var titleNow = (L==='ar'?(x.titleAr||x.titleEn):(x.titleEn||x.titleAr)) || '';
+    if (x.cat!=='abroad' && destShown===titleNow) destShown = '';   // the programme title is not a place
     var html = `<div class="wrap">
   <div class="head">
    <div class="crumbs">
      <span class="tag t-${x.cat}">${CATS[x.cat].icon} ${L==='ar'?CATS[x.cat].ar:CATS[x.cat].en}</span>
-     <span class="tag">${L==='ar'?CATS[x.cat].subs[x.sub].ar:CATS[x.cat].subs[x.sub].en}</span>
-     <span class="tag">${esc(L==='ar'?x.regionAr:x.region)}</span>
+     ${subLbl?`<span class="tag">${esc(subLbl)}</span>`:''}
+     ${regLbl&&regLbl!==subLbl?`<span class="tag">${esc(regLbl)}</span>`:''}
      ${durTxt(x).length?`<span class="tag">${durTxt(x).join(' / ')}</span>`:pvE(true,'المدة','Duration')}
      ${x.flightsIncluded?`<span class="tag ok">✈ ${t('inc_yes')}</span>`:''}
    </div>
@@ -39,20 +57,20 @@
      ${c.reviews>0&&c.rating?`<span class="rating"><b>★</b> ${c.rating} · ${c.reviews} ${t('reviews')}</span>`:''}
      ${isSoon(x)?`<span class="scarce">${t('soon')} · ${soonDays(x)} ${L==='ar'?'يوم':'days'}</span>`:''}
    </div>
-   <div class="sub"><button class="tag" data-wb-click="trip-detail.save|${x.id}" id="saveBtn">${X_.saved(x.id)?'★ '+t('saved'):'☆ '+t('save')}</button>
-     <button class="tag" data-wb-click="trip-detail.cmp|${x.id}">${inCmp(x.id)?'✓ '+(L==='ar'?'في المقارنة':'In compare'):'⇄ '+(L==='ar'?'قارن':'Compare')}</button>
+   <div class="sub"><button class="tag" aria-pressed="${X_.saved(x.id)?'true':'false'}" data-wb-click="trip-detail.save|${x.id}" id="saveBtn">${X_.saved(x.id)?'★ '+t('saved'):'☆ '+t('save')}</button>
+     <button class="tag" aria-pressed="${inCmp(x.id)?'true':'false'}" data-wb-click="trip-detail.cmp|${x.id}">${inCmp(x.id)?'✓ '+(L==='ar'?'في المقارنة':'In compare'):'⇄ '+(L==='ar'?'قارن':'Compare')}</button>
      <button class="tag" data-wb-click="trip-detail.share">↗ ${L==='ar'?'مشاركة':'Share'}</button></div></div>
   </div>
-  <div class="gallery">
+  <div class="gallery${hasPhotos?'':' placeholder'}" data-photos="${hasPhotos?'real':'none'}">
     <div class="g1">${pic(x.cover||(x.photos&&x.photos[0]&&x.photos[0].url),x.art,s)}</div>
-    ${[1,2,3,4].map(n=>`<div class="g${n+1}">${pic(x.itin[n]?.photo||(x.photos&&x.photos[x.cover?n-1:n]&&x.photos[x.cover?n-1:n].url),n===4?'plane':(x.itin[n]?.art||x.art),s+n)}</div>`).join('')}</div>
+    ${[1,2,3,4].map(n=>`<div class="g${n+1}">${pic(photoAt(n),n===4?tile5:(x.itin[n]?.art&&!(x.itin[n].art==='plane'&&!x.flightsIncluded)?x.itin[n].art:x.art),s+n)}</div>`).join('')}</div>
 
   <div class="layout"><div class="main">
    <section><div class="facts">
      ${durTxt(x).length?`<div class="fact"><div class="k">${t('d_duration')}</div><div class="v">${durTxt(x)[0]||''}<small>${durTxt(x)[1]||''}</small></div></div>`:(window.__preview?`<div class="fact"><div class="k">${t('d_duration')}</div><div class="v">${pvE(true,'المدة','Duration')}</div></div>`:'')}
-     <div class="fact"><div class="k">${t('d_dates')}</div><div class="v">${pvE(x.dates.ar==='—','التواريخ','Dates')||esc(L==='ar'?x.dates.ar:x.dates.en)}</div></div>
-     <div class="fact"><div class="k">${t('d_region')}</div><div class="v">${esc(L==='ar'?x.destAr:x.dest)}<small>${esc(L==='ar'?x.regionAr:x.region)}</small></div></div>
-     <div class="fact"><div class="k">${t('d_flights')}</div><div class="v">${x.flightsIncluded?t('inc_yes'):t('inc_no')}${x.arrival?`<small>${L==='ar'?'الوصول':'Arrival'}: ${esc(x.arrival)}</small>`:''}</div></div>
+     <div class="fact"><div class="k">${t('d_dates')}</div><div class="v">${pvE(x.dates.ar==='—','التواريخ','Dates')||`<bdi>${esc(L==='ar'?x.dates.ar:x.dates.en)}</bdi>`}</div></div>
+     <div class="fact"><div class="k">${t('d_region')}</div><div class="v">${destShown?esc(destShown)+`<small>${esc(regLbl)}</small>`:esc(regLbl)}</div></div>
+     <div class="fact"><div class="k">${t('d_flights')}</div><div class="v">${x.flightsIncluded?t('inc_yes'):t('inc_no')}${x.arrival?`<small>${L==='ar'?'الوصول':'Arrival'}: ${lbl(CITY,x.arrival,L,esc)}</small>`:''}</div></div>
      <div class="fact"><div class="k">${t('d_from')}</div>${pvE(!rows.length,'السعر','Price')||priceBlock(x,'v')}${Wijha.html('trip.fresh',{trip:x,variant:'mini',hasPrice:!!priceRows(x)[0]},{quiet:true})}</div>
    </div></section>
 
@@ -97,18 +115,18 @@
        `<li><span class="pin" style="--c:${ITEM_CATS[i.cat].c}">${ITEM_CATS[i.cat].icon}</span><span class="txt">${esc(L==='ar'?i.ar:i.en)}<em class="ic-lbl">${L==='ar'?ITEM_CATS[i.cat].ar:ITEM_CATS[i.cat].en}</em></span></li>`).join('')||pvLi(true,'ما لا يشمله السعر','What is not included')}</ul></div>
    </div></section>
 
-   ${(x.mealsAr||x.minaAr||x.track||x.deposit||x.regDeadline||x.validUntil||x.priceBasis||x.addons?.length)?`<section><h2>${L==='ar'?'تفاصيل إضافية':'Additional details'}</h2><div class="facts" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr))">
+   ${(x.mealsAr||x.minaAr||(x.track&&x.track!=='na')||x.deposit||x.regDeadline||x.validUntil||x.priceBasis||x.addons?.length)?`<section><h2>${L==='ar'?'تفاصيل إضافية':'Additional details'}</h2><div class="facts" style="grid-template-columns:repeat(auto-fill,minmax(190px,1fr))">
      ${x.mealsAr?`<div class="fact"><div class="k">${L==='ar'?'الوجبات':'Meals'}</div><div class="v">${esc(L==='ar'?x.mealsAr:(x.mealsEn||x.mealsAr))}</div></div>`:''}
      ${x.minaAr?`<div class="fact"><div class="k">${L==='ar'?'الإقامة في منى':'Mina accommodation'}</div><div class="v">${esc(L==='ar'?x.minaAr:(x.minaEn||x.minaAr))}</div></div>`:''}
-     ${x.track?`<div class="fact"><div class="k">${L==='ar'?'المسار':'Track'}</div><div class="v">${esc(x.track)}</div></div>`:''}
-     ${x.deposit?`<div class="fact"><div class="k">${t('dep')}</div><div class="v">${nf(x.deposit)} ج.م<small>${t('person')}</small></div></div>`:''}
-     ${x.ferry?`<div class="fact"><div class="k">${t('ferry')}</div><div class="v">${nf(x.ferry)} ج.م<small>${t('person')}</small></div></div>`:''}
-     ${x.regDeadline?`<div class="fact"><div class="k">${L==='ar'?'آخر موعد للتسجيل':'Registration deadline'}</div><div class="v">${esc(x.regDeadline)}</div></div>`:''}
-     ${x.validUntil?`<div class="fact"><div class="k">${L==='ar'?'السعر ساري حتى':'Price valid until'}</div><div class="v">${esc(x.validUntil)}</div></div>`:''}
-     ${x.priceBasis?`<div class="fact"><div class="k">${L==='ar'?'أساس السعر':'Price basis'}</div><div class="v">${esc(x.priceBasis)}</div></div>`:''}
-     ${x.season?`<div class="fact"><div class="k">${L==='ar'?'الموسم':'Season'}</div><div class="v">${esc(x.season)}</div></div>`:''}
+     ${lbl(TRACK,x.track,L,esc)?`<div class="fact"><div class="k">${L==='ar'?'المسار':'Track'}</div><div class="v">${lbl(TRACK,x.track,L,esc)}</div></div>`:''}
+     ${x.deposit?`<div class="fact"><div class="k">${t('dep')}</div><div class="v">${nf(x.deposit)} ${CUR_L}<small>${t('person')}</small></div></div>`:''}
+     ${x.ferry?`<div class="fact"><div class="k">${t('ferry')}</div><div class="v">${nf(x.ferry)} ${CUR_L}<small>${t('person')}</small></div></div>`:''}
+     ${x.regDeadline?`<div class="fact"><div class="k">${L==='ar'?'آخر موعد للتسجيل':'Registration deadline'}</div><div class="v"><bdi>${esc(x.regDeadline)}</bdi></div></div>`:''}
+     ${x.validUntil?`<div class="fact"><div class="k">${L==='ar'?'السعر ساري حتى':'Price valid until'}</div><div class="v"><bdi>${esc(x.validUntil)}</bdi></div></div>`:''}
+     ${x.priceBasis?`<div class="fact"><div class="k">${L==='ar'?'أساس السعر':'Price basis'}</div><div class="v">${lbl(BASIS,x.priceBasis,L,esc)}</div></div>`:''}
+     ${x.season?`<div class="fact"><div class="k">${L==='ar'?'الموسم':'Season'}</div><div class="v">${ISO(esc(x.season))}</div></div>`:''}
    </div>${x.addons?.length?`<h3 style="margin-top:16px">${L==='ar'?'إضافات اختيارية':'Optional add-ons'}</h3><div class="incl"><ul>${x.addons.map(i=>`<li><span class="pin" style="--c:${ITEM_CATS[i.cat].c}">${ITEM_CATS[i.cat].icon}</span><span class="txt">${esc(L==='ar'?i.ar:i.en)}${i.price?` <b class="mono">${esc(i.price)}</b>`:''}</span></li>`).join('')}</ul></div>`:''}
-   ${x.sourceUrl?`<p class="note">${L==='ar'?'المصدر':'Source'}: <a href="${esc(x.sourceUrl)}" target="_blank" rel="noopener" class="mono">${esc(x.sourceUrl.replace(/^https?:\/\//,'').slice(0,60))}</a>${x.sourceType?` · ${esc(x.sourceType)}`:''}</p>`:''}</section>`:''}
+   ${x.sourceUrl?`<p class="note">${L==='ar'?'المصدر':'Source'}: <a href="${esc(x.sourceUrl)}" target="_blank" rel="noopener" class="mono">${esc(x.sourceUrl.replace(/^https?:\/\//,'').slice(0,60))}</a>${x.sourceType?` · ${lbl(SRC,x.sourceType,L,esc)}`:''}</p>`:''}</section>`:''}
    ${x.flights?`<section><h2>${t('d_flightinfo')}</h2><div class="two">
      <div class="fl"><div class="k">${L==='ar'?'الذهاب':'Outbound'}</div><p>${esc(L==='ar'?x.flights.outAr:x.flights.outEn)}</p></div>
      <div class="fl"><div class="k">${L==='ar'?'العودة':'Return'}</div><p>${esc(L==='ar'?x.flights.backAr:x.flights.backEn)}</p></div></div></section>`:''}
@@ -146,12 +164,12 @@
   <aside class="side" id="side" data-wb-click="trip-detail.shade"><div class="bcard">
     <button class="sheet-x" aria-label="${L==='ar'?'إغلاق':'Close'}" data-wb-click="trip-detail.close">✕</button>
     <div class="pl">${pvE(!rows.length,'السعر','Price')}${rows.length?priceBlock(x):`<div class="pr-egp" style="font-size:20px">${L==='ar'?'السعر عند الاستفسار':'Price on enquiry'}</div>`}${rows.length?Wijha.html('trip.fresh',{trip:x,variant:'detail',hasPrice:true},{quiet:true}):''}</div>
-    <div class="gst">${pvE(x.dates.ar==='—','التواريخ','Dates')||esc(L==='ar'?x.dates.ar:x.dates.en)}${x.priceNote?` · ${esc(L==='ar'?x.priceNote.ar:x.priceNote.en)}`:''}</div>
+    <div class="gst">${pvE(x.dates.ar==='—','التواريخ','Dates')||`<bdi>${esc(L==='ar'?x.dates.ar:x.dates.en)}</bdi>`}${x.priceNote?` · ${esc(L==='ar'?x.priceNote.ar:x.priceNote.en)}`:''}</div>
     ${rows.length?`<div class="field"><div class="k">${L==='ar'?'اختر الغرف وعدد المسافرين':'Choose rooms & travellers'}</div>
       <div class="rooms">${rows.map(([k,v])=>
       `<div class="room" data-k="${k}">
         <span class="n">${t(k)}</span>
-        <span class="rp">${nf(egpOf(x,k))} <em>ج.م ${L==='ar'?'للفرد':'/ person'}</em></span>
+        <span class="rp">${nf(egpOf(x,k))} <em>${CUR_L} ${L==='ar'?'للفرد':'/ person'}</em></span>
         <span class="o">${x.cur!=='EGP'?nf(v)+' '+CURSYM[x.cur]:''}</span>
         <div class="rs"><button aria-label="${L==='ar'?'إنقاص':'Remove'} ${t(k)}" data-wb-click="trip-detail.qty|${k}|-1">−</button><b id="q_${k}">0</b><button aria-label="${L==='ar'?'إضافة':'Add'} ${t(k)}" data-wb-click="trip-detail.qty|${k}|1">+</button></div>
         <span class="rh" id="rh_${k}"></span>
@@ -168,7 +186,7 @@
   }
 
   Wijha.block('trip-detail', {
-    version: '1.0.0',
+    version: '1.1.0',
     slots: { 'page.trip': function (ctx, api) { return view(ctx || {}, api); } },
     actions: {
       days: function (a, el, ev, api) { X(api).allDays(a === '1'); },

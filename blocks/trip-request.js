@@ -36,7 +36,7 @@
   function tr(api) { return (api.x && api.x.tr) || null; }
 
   Wijha.block('trip-request', {
-    version: '1.1.0',
+    version: '1.2.0',
     slots: {
       /* button beside the category buttons */
       'trips.request-cta': function (ctx, api) {
@@ -50,9 +50,17 @@
         var e = api.esc, L = api.lang, T = tr(api);
         if (!T) return '<div class="wrap narrow"><div class="panel">' + e(api.t('الخدمة غير متاحة الآن', 'Not available right now')) + '</div></div>';
         if (!T.authed()) {
-          return '<div class="wrap narrow"><div class="panel" style="text-align:center;padding:34px 18px"><h1>' + e(api.t('اطلب رحلة مخصّصة', 'Request a tailored trip')) + '</h1>' +
-            '<p class="lead">' + e(api.t('سجّل الدخول أو أنشئ حساباً مجانياً لإرسال طلبك.', 'Sign in or create a free account to send your request.')) + '</p>' +
-            '<div class="acts" style="justify-content:center"><button class="btn btn-primary" data-wb-click="trip-request.signin">' + e(api.t('تسجيل الدخول / حساب جديد', 'Sign in / create account')) + '</button></div></div></div>';
+          /* D01-15: explain why an account is needed, what happens next and what is shared; come back to this page after signing in */
+          var step = function (ar, en) { return '<li style="margin:6px 0">' + e(api.t(ar, en)) + '</li>'; };
+          return '<div class="wrap narrow"><div class="panel" style="padding:30px 22px"><h1>' + e(api.t('اطلب رحلة مخصّصة', 'Request a tailored trip')) + '</h1>' +
+            '<p class="lead">' + e(api.t('أخبرنا بما تريده — شهر عسل أو رحلة عائلية أو مجموعة — وتصلك عروض من شركات تنظّم رحلات مشابهة.', 'Tell us what you want — a honeymoon, a family trip or a group — and companies that run similar trips send you offers.')) + '</p>' +
+            '<h3>' + e(api.t('كيف يعمل', 'How it works')) + '</h3><ol style="padding-inline-start:20px">' +
+            step('اكتب طلبك في دقيقة: الوجهة، المواعيد، عدد المسافرين والميزانية.', 'Write your request in a minute: destination, dates, travellers and budget.') +
+            step('نرسله إلى شركات تنظّم رحلات إلى الوجهة نفسها.', 'We send it to companies that run trips to the same destination.') +
+            step('تصلك العروض في حسابك، وتتحدث مع الشركة داخل وجهة.', 'Offers arrive in your account, and you chat with the company inside Wijha.') + '</ol>' +
+            '<p class="note">' + e(api.t('لماذا نطلب حساباً؟ حتى تصلك الردود ويبقى طلبك محفوظاً. لا نشارك بريدك أو رقمك مع الشركات إلا إذا اخترت ذلك.', 'Why an account? So replies reach you and your request is saved. We do not share your email or number with companies unless you choose to.')) + '</p>' +
+            '<div class="acts" style="flex-wrap:wrap"><button class="btn btn-primary" data-wb-click="trip-request.signin">' + e(api.t('تسجيل الدخول', 'Sign in')) + '</button>' +
+            '<a class="btn btn-ghost" href="#/signup" data-wb-click="trip-request.newacc">' + e(api.t('إنشاء حساب مجاني', 'Create a free account')) + '</a></div></div></div>';
         }
         var cur = S(T.currency && T.currency()) || 'EGP';
         var kinds = KINDS.map(function (k, i) {
@@ -178,6 +186,7 @@
     actions: {
       start: function (a, el, ev, api) { api.go('#/request'); },
       signin: function (a, el, ev, api) { var T = tr(api); if (T && T.signin) T.signin(); else api.go('#/signup'); },
+      newacc: function (a, el, ev, api) { try { sessionStorage.setItem('wijha_return', '#/request'); } catch (e) {} },
 
       submit: async function (a, el, ev, api) {
         var T = tr(api); var box = el.closest('[data-tr-form]'); if (!T || !box) return;
